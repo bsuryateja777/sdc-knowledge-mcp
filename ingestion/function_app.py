@@ -68,17 +68,27 @@ def sync_weekly_full(timer: func.TimerRequest) -> None:
 def sync_http(req: func.HttpRequest) -> func.HttpResponse:
     """Manual re-run, protected by the function key. Useful while iterating on
     parsing/chunking without waiting for the nightly timer."""
-    settings = get_settings()
-    sources = _sources_for_this_deployment(settings)
-    limit = req.params.get("limit")
-    full = req.params.get("full", "").lower() in ("1", "true", "yes")
-    summary = run_ingestion(
-        sources, settings, limit=int(limit) if limit else None, force_full=full
-    )
-    return func.HttpResponse(
-        f"instance={settings.ingestion_instance or 'all'} full={full} "
-        f"pages_processed={summary.pages_processed} "
-        f"pages_skipped_empty={summary.pages_skipped_empty} "
-        f"chunks_indexed={summary.chunks_indexed}",
-        status_code=200,
-    )
+    try:
+        settings = get_settings()
+        sources = _sources_for_this_deployment(settings)
+        limit = req.params.get("limit")
+        full = req.params.get("full", "").lower() in ("1", "true", "yes")
+        summary = run_ingestion(
+            sources, settings, limit=int(limit) if limit else None, force_full=full
+        )
+        return func.HttpResponse(
+            f"instance={settings.ingestion_instance or 'all'} full={full} "
+            f"pages_processed={summary.pages_processed} "
+            f"pages_skipped_empty={summary.pages_skipped_empty} "
+            f"chunks_indexed={summary.chunks_indexed}",
+            status_code=200,
+        )
+    except Exception as exc:
+        # Without this, an unhandled exception here (expired JSESSIONID, a
+        # wiki.siemens.com rate limit, a misconfigured app setting, ...)
+        # surfaces in the Portal's Test/Run panel as a bare "500 Internal
+        # Server Error" with no body -- undiagnosable from there. The real
+        # traceback still goes to Application Insights via logging.exception;
+        # this just also puts the cause in the HTTP response itself.
+        logging.exception("sync_http failed")
+        return func.HttpResponse(f"ERROR: {exc}", status_code=500)

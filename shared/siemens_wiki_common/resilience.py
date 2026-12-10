@@ -4,6 +4,7 @@ import logging
 import time
 from typing import Callable, TypeVar
 
+import requests
 from azure.core.exceptions import HttpResponseError, ServiceRequestError, ServiceResponseError
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,14 @@ def _is_transient(exc: Exception) -> bool:
         return True
     if isinstance(exc, HttpResponseError):
         return exc.status_code in _TRANSIENT_STATUS_CODES
+    if isinstance(exc, requests.exceptions.HTTPError):
+        # wiki.siemens.com enforces a strict ~1 req/sec WAF rate limit (confirmed
+        # via X-RateLimit-* response headers) -- a multi-page CQL crawl will hit
+        # 429s in practice, so these must be retried rather than left to crash
+        # the caller (this is what was surfacing as a bare 500 from sync_http).
+        return exc.response is not None and exc.response.status_code in _TRANSIENT_STATUS_CODES
+    if isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+        return True
     return type(exc).__name__ in _TRANSIENT_OPENAI_ERRORS
 
 

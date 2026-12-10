@@ -1,6 +1,6 @@
 sources:
   - instance: wiki
-    space_key: en
+    space_key: SDC
     root_page_id: "295931756"
     label: "SDC root"
   - instance: wiki

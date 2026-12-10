@@ -8,6 +8,7 @@ import requests
 
 from siemens_wiki_common.auth.base import ConfluenceAuthProvider
 from siemens_wiki_common.models import ConfluencePage
+from siemens_wiki_common.resilience import retry_transient
 
 _EXPAND = "body.storage,version,space,ancestors,metadata.labels"
 
@@ -46,13 +47,17 @@ class ConfluenceClient:
 
     def _get(self, path: str, params: dict) -> dict:
         url = f"{self._base_url}{path}"
-        resp = requests.get(
-            url, headers=self._auth.get_headers(), params=params, timeout=self._timeout
-        )
-        if resp.status_code in (401, 403):
-            self._auth.refresh()
-        resp.raise_for_status()
-        return resp.json()
+
+        def _call() -> dict:
+            resp = requests.get(
+                url, headers=self._auth.get_headers(), params=params, timeout=self._timeout
+            )
+            if resp.status_code in (401, 403):
+                self._auth.refresh()
+            resp.raise_for_status()
+            return resp.json()
+
+        return retry_transient(_call, label=f"GET {path}")
 
     def get_page(self, page_id: str) -> ConfluencePage:
         data = self._get(f"/rest/api/content/{page_id}", {"expand": _EXPAND})
